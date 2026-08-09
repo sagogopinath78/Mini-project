@@ -1,0 +1,212 @@
+import csv
+import os
+
+class Show:
+    """Represents a specific movie screening with a dynamic seating grid."""
+    def __init__(self, show_id, movie_name, time, price, rows=5, seats_per_row=6):
+        self.show_id = show_id
+        self.movie_name = movie_name
+        self.time = time
+        self.price = float(price)
+        self.rows = rows
+        self.seats_per_row = seats_per_row
+        # Grid layout tracking: List of lists containing 'O' (Available) or 'X' (Booked)
+        self.seating_grid = [['O' for _ in range(seats_per_row)] for _ in range(rows)]
+
+    def display_seats(self):
+        """Displays a clean layout map of the cinema hall seating."""
+        print(f"\n--- Seating Arrangement for {self.movie_name} ({self.time}) ---")
+        print("      " + " ".join([f"[{i+1}]" for i in range(self.seats_per_row)]))
+        print("      " + "-" * (self.seats_per_row * 4))
+        
+        # ASCII layout representing letters for rows (A, B, C...)
+        for i, row in enumerate(self.seating_grid):
+            row_letter = chr(65 + i)  # 65 is ASCII 'A'
+            seats_str = "   ".join(row)
+            print(f"Row {row_letter} |  {seats_str}  |")
+            
+        print("\n[ Screen This Way ]\nLegend: O = Available, X = Reserved")
+
+    def book_seat(self, row_letter, seat_num):
+        """Validates and reserves a specific seat."""
+        row_idx = ord(row_letter.upper()) - 65
+        seat_idx = seat_num - 1
+
+        if row_idx < 0 or row_idx >= self.rows or seat_idx < 0 or seat_idx >= self.seats_per_row:
+            raise IndexError("Seat coordinate falls outside the active theater range.")
+
+        if self.seating_grid[row_idx][seat_idx] == 'X':
+            return False  # Already booked
+            
+        self.seating_grid[row_idx][seat_idx] = 'X'
+        return True
+
+
+class CinemaBookingSystem:
+    """Manages files, data structures, transactions, and UI workflows."""
+    def __init__(self, ledger_file="ticket_sales.csv"):
+        self.ledger_file = ledger_file
+        self.shows = {}  # Dictionary structure: {show_id: Show Object}
+        self.genres = ("Action", "Sci-Fi", "Drama", "Comedy")  # Tuple immutability example
+        self.premium_users = {"VIP_MEMBER", "CINEMA_LOVER"}  # Set lookup example
+        self.initialize_shows()
+        self.load_bookings_from_csv()
+
+    def initialize_shows(self):
+        """Populates the schedule with default screening selections."""
+        self.shows["101"] = Show("101", "Interstellar 2", "14:00", 250.0)
+        self.shows["102"] = Show("102", "Inception Reborn", "18:00", 300.0)
+        self.shows["103"] = Show("103", "The Dark Knight", "21:30", 350.0)
+
+    def load_bookings_from_csv(self):
+        """Restores seat maps dynamically by parsing historical orders from a CSV ledger."""
+        if not os.path.exists(self.ledger_file):
+            return
+        try:
+            with open(self.ledger_file, mode='r', newline='', encoding='utf-8') as file:
+                reader = csv.reader(file)
+                next(reader, None)  # Skip header
+                for row in reader:
+                    if len(row) >= 5:
+                        _, show_id, row_letter, seat_num, _ = row
+                        if show_id in self.shows:
+                            # Silently reserve recorded seats on launch
+                            self.shows[show_id].book_seat(row_letter, int(seat_num))
+        except (IOError, ValueError) as e:
+            print(f"[Warning] Error initializing persistent file storage data: {e}")
+
+    def save_booking_to_csv(self, customer, show_id, row_letter, seat_num, final_bill):
+        """Appends individual transaction instances directly into the file ledger."""
+        try:
+            file_exists = os.path.exists(self.ledger_file)
+            with open(self.ledger_file, mode='a', newline='', encoding='utf-8') as file:
+                writer = csv.writer(file)
+                if not file_exists:
+                    writer.writerow(["Customer Name", "Show ID", "Row", "Seat Number", "Amount Paid"])
+                writer.writerow([customer, show_id, row_letter.upper(), seat_num, f"{final_bill:.2f}"])
+        except IOError as e:
+            print(f"[Critical Error] Failed to write record entry to database ledger: {e}")
+
+    def list_schedule(self):
+        """Prints out the active dashboard timetable cleanly."""
+        print("\n--- Current Movie Screenings Today ---")
+        print(f"{'Show ID':<10} {'Movie Title':<20} {'Time Slot':<12} {'Base Ticket Price':<15}")
+        print("-" * 60)
+        for show in self.shows.values():
+            print(f"{show.show_id:<10} {show.movie_name:<20} {show.time:<12} Rs. {show.price:<15.2f}")
+
+    def handle_ticket_purchase(self):
+        """Coordinates interactive multi-step ticket confirmation steps safely."""
+        print("\n--- Start Box Office Booking System ---")
+        self.list_schedule()
+        
+        show_id = input("\nEnter chosen Show ID: ").strip()
+        if show_id not in self.shows:
+            print("[Error] Show matching that reference sequence does not exist.")
+            return
+
+        selected_show = self.shows[show_id]
+        selected_show.display_seats()
+
+        # Step 1: Customer details & validation
+        name = input("\nEnter Primary Attendee Name: ").strip()
+        if not name:
+            print("[Error] Processing cancelled. Name parameter cannot remain empty.")
+            return
+
+        # Creative Loyalty Discount Check using Sets
+        promo_code = input("Enter VIP Loyalty Promo Code (Leave blank if none): ").strip()
+        discount = 0.15 if promo_code in self.premium_users else 0.0
+        if discount > 0:
+            print(f"🎉 VIP Code accepted! 15% discount applied to this order.")
+
+        # Step 2: Row & Seat Input with clean operational boundaries
+        row_letter = input("Enter seat Row Character (e.g., A, B, C): ").strip().upper()
+        
+        try:
+            seat_num = int(input("Enter Seat Column Number (e.g., 1, 2, 3): "))
+        except ValueError:
+            print("[Error] Seat configuration criteria failed. Column must be an integer.")
+            return
+
+        # Step 3: Reservation execution wrapped in Exception Safe block
+        try:
+            success = selected_show.book_seat(row_letter, seat_num)
+            if success:
+                # Calculations
+                base_fare = selected_show.price
+                final_bill = base_fare * (1.0 - discount)
+
+                # Persist to local disk architecture
+                self.save_booking_to_csv(name, show_id, row_letter, seat_num, final_bill)
+                
+                # Visual verification output
+                print("\n========================================")
+                print("       RESERVATION RECEIPT ISSUED       ")
+                print("========================================")
+                print(f" Guest Patron   : {name}")
+                print(f" Selected Film  : {selected_show.movie_name}")
+                print(f" Screening Time : {selected_show.time}")
+                print(f" Reserved Seat  : Row {row_letter}, Seat {seat_num}")
+                print(f" Total Paid     : Rs. {final_bill:.2f}")
+                print("========================================")
+                print("✨ Enjoy your cinematic experience!")
+            else:
+                print("\n[Reservation Failed] This seat position is already taken.")
+        except IndexError as err:
+            print(f"\n[Input Error] {err} Review the physical map limits and retry.")
+
+    def run_admin_sales_report(self):
+        """Displays total aggregated data directly parsed back dynamically out from disk."""
+        print("\n--- Box Office Financial Sales Report ---")
+        if not os.path.exists(self.ledger_file):
+            print("No current transactional listings are stored on record yet.")
+            return
+
+        try:
+            with open(self.ledger_file, mode='r', newline='', encoding='utf-8') as file:
+                reader = csv.reader(file)
+                next(reader, None)  # Skip header
+                total_collected = 0.0
+                ticket_count = 0
+                
+                print(f"\n{'Guest Name':<15} {'ID':<6} {'Seat':<8} {'Revenue Collected':<15}")
+                print("-" * 50)
+                for row in reader:
+                    if len(row) >= 5:
+                        print(f"{row[0]:<15} {row[1]:<6} {row[2] + row[3]:<8} Rs. {float(row[4]):<15.2f}")
+                        total_collected += float(row[4])
+                        ticket_count += 1
+                        
+                print("-" * 50)
+                print(f"Total Operational Revenue Recouped : Rs. {total_collected:.2f}")
+                print(f"Total Physical Seats Registered   : {ticket_count} tickets sold")
+        except (IOError, ValueError) as e:
+            print(f"[Error] Failed to correctly render log matrix data safely: {e}")
+
+
+def main():
+    """Main program execution loop establishing the continuous UI environment wrapper."""
+    system = CinemaBookingSystem()
+    
+    while True:
+        print("\n==========================================")
+        print("     🎥 MULTIPLEX ENTERTAINMENT HUB      ")
+        print("==========================================")
+        print("1. View Current Movie Schedule")
+        print("2. Check Seat Map & Book Tickets")
+        print("3. View Admin Sales Report (CSV Data)")
+        print("4. Exit Management Gateway")
+        print("==========================================")
+        
+        choice = input("Select operation path (1-4): ").strip()
+        
+        if choice == '1':
+            system.list_schedule()
+        elif choice == '2':
+            system.handle_ticket_purchase()
+        elif choice == '3':
+            system.run_admin_sales_report()
+        elif choice == '4':
+            print("\nShutting down box office ticketing node. Have a great day!")
+            break
